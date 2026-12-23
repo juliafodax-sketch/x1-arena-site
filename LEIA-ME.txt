@@ -1,0 +1,8 @@
+X1 ARENA - SITE INSTALAVEL
+
+1. Suba todos os arquivos desta pasta num repositorio novo no GitHub.
+2. No Render, crie um Static Site a partir desse repositorio (branch main, Build Command vazio, Publish Directory: .).
+3. Abra o link do site no Chrome do celular, toque nos tres pontinhos e em Instalar app.
+4. No iPhone, abra no Safari, toque em Compartilhar e em Adicionar a Tela de Inicio.
+
+Atualizacao: troque so o index.html (e o sw.js quando a versao mudar) no repositorio; o Render republica e o app instalado atualiza ao abrir.
