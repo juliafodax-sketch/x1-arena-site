@@ -441,7 +441,7 @@
         <div class="howRow"><span>POLEGAR ANDA ONDE ENCOSTAR</span><span>SEGURE ATIRA · ARRASTE MIRA</span><span>CADEADO TRAVA A DIREÇÃO</span></div>
       </div>
     </div>
-    <div id="versionSeal">v10</div>
+    <div id="versionSeal">v11</div>
   </section>
 
   <section id="shopOverlay" class="hidden">
@@ -525,6 +525,7 @@
     <div class="panel">
       <h2>PAUSADO</h2>
       <p class="sub" id="pauseSub">Respira. A arena te espera.</p>
+      <p class="sub" id="perfLine" style="font-size:13px;opacity:.85"></p>
       <div class="setRow"><label>Volume</label><input type="range" id="pauseVol" min="0" max="100" value="70"></div>
       <div class="btnCol" style="margin-top:14px">
         <button class="bigBtn" id="resumeBtn">CONTINUAR</button>
@@ -566,31 +567,45 @@ var lobbyChar=$('lobbyChar');
 var shopChar=$('shopChar');
 var SET={quality:1,volume:.7,btnScale:1,btnOpacity:.92,lefty:false,autoLock:false};
 var view={w:0,h:0,dpr:1,scale:1,ox:0,oy:0};
-/* v10 desempenho (A20): resolução adaptativa de verdade. Começa já leve na
-   partida e sobe/desce por degraus medindo o frame — HUD continua nítido,
-   só o canvas do jogo muda. Se mesmo no degrau mais leve não segurar,
-   trava o desenho em 30fps estáveis (física segue em 60) em vez de picotar. */
-var PERF={tier:1,scales:[1,.86,.74,.62,.52],frameEma:16.7,workEma:8,cool:0,goodT:0,
-  skipRender:false,parity:0,mmT:0,dashDeg:-1,reloadPct:-1,zoneOp:'',pausedDrawn:false};
-function perfReset(){PERF.tier=SET.quality===0?2:(SET.quality===1?1:0);
-  PERF.frameEma=16.7;PERF.workEma=8;PERF.cool=.8;PERF.goodT=0;PERF.skipRender=false;}
+/* v11 desempenho drástico (A20): a partida NÃO renderiza mais o modelo 3D
+   ao vivo — o Esqueleto Arqueiro vira sprite pré-renderizado (ver SPR) e a
+   partida é um único canvas 2D. Resolução interna bem baixa e adaptativa:
+   começa leve, desce rápido se o frame estourar, só sobe com folga longa.
+   HUD/botões são DOM e continuam nítidos; só o canvas do jogo muda. */
+var PERF={tier:1,scales:[1,.9,.8,.68,.56,.46],frameEma:16.7,workEma:8,cool:0,goodT:0,
+  skipRender:false,parity:0,mmT:0,dashDeg:-1,reloadPct:-1,zoneOp:'',pausedDrawn:false,
+  fps:0,frames:0,fpsT:0};
+function perfReset(){PERF.tier=SET.quality===0?3:(SET.quality===1?1:0);
+  PERF.frameEma=16.7;PERF.workEma=8;PERF.cool=.35;PERF.goodT=0;PERF.skipRender=false;
+  PERF.frames=0;PERF.fpsT=0;}
 function perfScale(){return PERF.scales[PERF.tier];}
 function perfTick(frameMs,workMs,dt){
-  PERF.frameEma+=(Math.min(frameMs,50)-PERF.frameEma)*.06;
-  PERF.workEma+=(Math.min(workMs,50)-PERF.workEma)*.08;
+  PERF.frameEma+=(Math.min(frameMs,50)-PERF.frameEma)*.12;
+  PERF.workEma+=(Math.min(workMs,50)-PERF.workEma)*.12;
+  PERF.frames++;PERF.fpsT+=dt;
+  if(PERF.fpsT>=.5){PERF.fps=Math.round(PERF.frames/PERF.fpsT);
+    PERF.frames=0;PERF.fpsT=0;publishPerf();}
   if(PERF.cool>0){PERF.cool-=dt;return;}
-  if(PERF.frameEma>19.5&&PERF.tier<PERF.scales.length-1){
-    PERF.tier++;PERF.cool=1.4;PERF.goodT=0;resize();return;}
-  if(PERF.tier>=PERF.scales.length-1&&PERF.frameEma>27)PERF.skipRender=true;
-  if(PERF.frameEma<17.4&&PERF.workEma<9&&!PERF.skipRender){
+  if(PERF.frameEma>18.2&&PERF.tier<PERF.scales.length-1){
+    PERF.tier++;PERF.cool=.8;PERF.goodT=0;resize();return;}
+  if(PERF.tier>=PERF.scales.length-1&&PERF.frameEma>24)PERF.skipRender=true;
+  if(PERF.frameEma<16.9&&PERF.workEma<7&&!PERF.skipRender){
     PERF.goodT+=dt;
-    if(PERF.goodT>3&&PERF.tier>0){PERF.tier--;PERF.cool=2;PERF.goodT=0;resize();}
+    if(PERF.goodT>4&&PERF.tier>0){PERF.tier--;PERF.cool=2;PERF.goodT=0;resize();}
   }else PERF.goodT=0;
+}
+function publishPerf(){
+  try{window.__x1perf={fps:PERF.fps,frameMs:+PERF.frameEma.toFixed(2),
+    workMs:+PERF.workEma.toFixed(2),tier:PERF.tier,dpr:+view.dpr.toFixed(3),
+    canvas:[canvas.width,canvas.height],skipRender:PERF.skipRender,
+    sprites:typeof SPR!=='undefined'?!!(SPR.player&&SPR.rival):false,
+    bakeTris:typeof SPR!=='undefined'?SPR.tris:0,
+    bakeMs:typeof SPR!=='undefined'?Math.round(SPR.bakeMs):0};}catch(e){}
 }
 function resize(){
   view.w=window.innerWidth;view.h=window.innerHeight;
-  var cap=(SET.quality===0?.9:(SET.quality===1?1.08:1.45))*perfScale();
-  view.dpr=Math.max(.45,Math.min(window.devicePixelRatio||1,cap));
+  var cap=(SET.quality===0?.66:(SET.quality===1?.86:1.2))*perfScale();
+  view.dpr=Math.max(.34,Math.min(window.devicePixelRatio||1,cap));
   canvas.width=Math.round(view.w*view.dpr);canvas.height=Math.round(view.h*view.dpr);
   view.scale=Math.min(view.w/W,view.h/H);
   view.ox=(view.w-W*view.scale)/2;view.oy=(view.h-H*view.scale)/2;
@@ -724,8 +739,11 @@ function paintBG(idx){
 }
 
 function paintArenaBG(){
-  var cv=document.createElement('canvas');cv.width=W;cv.height=H;
-  var c=cv.getContext('2d'),rnd=seeded(2026),i,x,y,lay=mapLayout(3);
+  /* v11: fundo pintado em 960x540 — amostrar textura menor a cada frame
+     custa bem menos banda no A20 e no tamanho da tela ninguém vê perda */
+  var cv=document.createElement('canvas');cv.width=960;cv.height=540;
+  var c=cv.getContext('2d');c.scale(.75,.75);
+  var rnd=seeded(2026),i,x,y,lay=mapLayout(3);
   /* areia em volta */
   var sg=c.createLinearGradient(0,0,0,H);
   sg.addColorStop(0,'#e6c491');sg.addColorStop(.5,'#dcb87e');sg.addColorStop(1,'#d3ab6c');
@@ -1290,7 +1308,7 @@ function toast(msg){
 }
 
 var selMode='x1',selDiff=1,G=null,screen='lobby';
-var particleCap=function(){return SET.quality===0?70:(SET.quality===1?130:220);};
+var particleCap=function(){return SET.quality===0?36:(SET.quality===1?64:130);};
 
 function makeFighter(x,y,isPlayer,name,color){
   return {x:x,y:y,vx:0,vy:0,r:24,isPlayer:!!isPlayer,name:name,color:color,glowT:0,glowColor:'#ffd23e',
@@ -1791,7 +1809,7 @@ function tickFighter(e,dt){
   if(e.dashT>0){
     e.dashT-=dt;
     e.ghostT=(e.ghostT||0)-dt;
-    if(e.ghostT<=0&&G.ghosts.length<14){e.ghostT=.04;
+    if(e.ghostT<=0&&G.ghosts.length<8){e.ghostT=.04;
       var go=POOL.g.pop()||{};go.x=e.x;go.y=e.y;go.aim=e.aim;go.color=e.color;go.t=0;go.life=.3;
       G.ghosts.push(go);}
     if(Math.random()<.6)addP(e.x,e.y+18,-e.dashDx*60,-8,.45,6,'rgba(216,204,172,.5)',-20,9);
@@ -2163,7 +2181,8 @@ function updateWorld(rawDt){
 /* ================= Desenho ================= */
 function drawFighter(c,e,scale,showHud){
   scale=scale||1;
-  var useSkel=SKEL.state==='ready'; /* corpo é o Esqueleto Arqueiro 3D */
+  var sprAtlas=(typeof SPR!=='undefined')?(e.isPlayer?SPR.player:SPR.rival):null;
+  var useSkel=!!sprAtlas; /* corpo: sprite do Esqueleto Arqueiro pré-renderizado */
   var hidden=showHud&&e.alive&&inBush(e);
   c.save();c.translate(e.x,e.y);c.scale(scale,scale);
   /* anel forte sob os pés + setinha pra onde a arma mira */
@@ -2209,6 +2228,7 @@ function drawFighter(c,e,scale,showHud){
   c.fillStyle='rgba(0,0,0,.34)';
   c.beginPath();c.ellipse(3,20,24,10,0,0,7);c.fill();
   if(useSkel){
+    drawSkelSprite(c,e,sprAtlas,hidden);
     if(e.alive&&e.flash>0){ /* clarão do tiro na frente do arco */
       c.save();c.translate(Math.cos(e.aim)*46,Math.sin(e.aim)*46-36);c.rotate(e.aim);
       c.fillStyle='rgba(255,230,110,.98)';
@@ -2662,7 +2682,7 @@ function render(){
   ctx.setTransform(view.dpr*sc,0,0,view.dpr*sc,
     view.dpr*(view.ox+shX*view.scale+(W/2-zx)*sc),
     view.dpr*(view.oy+shY*view.scale+(H/2-zy)*sc));
-  ctx.drawImage(paintBG(mapIdx),0,0);
+  ctx.drawImage(paintBG(mapIdx),0,0,W,H);
   var lay=G?L:mapLayout(3);
   /* grama balançando com o vento */
   var gt=G?G.time:performance.now()/1000;
@@ -2769,14 +2789,9 @@ function render(){
       ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ex2,ey2,1.8,0,7);ctx.fill();
     });
   }
+  /* v11: corpo do lutador é sprite desenhado dentro do drawFighter —
+     um único canvas 2D na partida, zero WebGL, zero camada tela-cheia */
   fighters.forEach(function(e){drawFighter(ctx,e,1,true);});
-  if(SKEL.state==='ready'&&drawMatchSkeletons(sc,
-      view.ox+shX*view.scale+(W/2-zx)*sc,
-      view.oy+shY*view.scale+(H/2-zy)*sc)){
-    ctx.save();ctx.setTransform(1,0,0,1,0,0);
-    ctx.drawImage(matchGL.canvas,0,0,canvas.width,canvas.height);
-    ctx.restore();
-  }
   /* tracers luminosos */
   ctx.lineCap='round';
   G.bullets.forEach(function(b){
@@ -2839,124 +2854,193 @@ function render(){
     ctx.fillStyle=vg;ctx.fillRect(0,0,canvas.width,canvas.height);
   }
 }
-/* ================= Esqueleto Arqueiro na partida =================
-   Renderiza jogador e rival(is) em 3D numa camada própria e cola sobre a
-   arena 2D no ponto certo da ordem de desenho: anel sob o pé embaixo,
-   balas, partículas e números de dano por cima. Câmera inclinada igual à
-   referência: personagem de frente, visto de cima, pé grudado no anel. */
-var matchGL=null,matchPool=[];
-function ensureMatchGL(){
-  if(matchGL)return matchGL;
-  if(!window.THREE)return null;
-  try{
-    var cv=document.createElement('canvas');
-    /* v10: sem MSAA na partida (caríssimo no A20) — a resolução adaptativa
-       segura a borda; sem stencil, um directional só */
-    var renderer=new THREE.WebGLRenderer({canvas:cv,antialias:false,alpha:true,
-      stencil:false,powerPreference:'high-performance'});
-    renderer.setClearColor(0x000000,0);
-    if(THREE.ACESFilmicToneMapping)renderer.toneMapping=THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure=1.22;
-    if(THREE.SRGBColorSpace)renderer.outputColorSpace=THREE.SRGBColorSpace;
-    var scene=new THREE.Scene();
-    scene.add(new THREE.HemisphereLight(0xeaf6ff,0x8a6b42,1.75));
-    var sun=new THREE.DirectionalLight(0xfff2d8,2.6);
-    sun.position.set(320,620,420);scene.add(sun);
-    var camera=new THREE.OrthographicCamera(0,1280,720,0,1,4000);
-    matchGL={canvas:cv,renderer:renderer,scene:scene,camera:camera,w:0,h:0,dpr:0};
-  }catch(e){matchGL=null;}
-  return matchGL;
-}
-function matchInstance(i,isPlayer){
+/* ================= Esqueleto Arqueiro na partida: SPRITES (v11) =================
+   O modelo 3D pesado NÃO roda ao vivo na partida (era isso que travava no
+   A20: canvas WebGL tela-cheia + colagem por cima do 2D a cada frame).
+   Na tela de carregamento o modelo é pré-renderizado uma única vez em
+   sprites detalhados: 16 direções × 12 poses (parado, 8 quadros de andar
+   com perna/braço/capa do rig, atirar, vitória e morrer) pro jogador (com os itens
+   equipados) e pro rival vermelho, mais a versão branca do flash de dano.
+   Na partida cada lutador é um drawImage pequeno no canvas 2D único.
+   Trocou de equipamento na loja? Re-assa só o jogador, em fatias curtas
+   no lobby/loja — nunca durante a partida. O lobby mantém o 3D detalhado
+   girando, com DPR baixo e pausa total fora dele. */
+var SPR={cellW:104,cellH:120,dirs:16,cols:9,poses:12,
+  bakedDirs:[12,13,14,15,0,1,2,3,4], /* cima, direita e baixo; esquerda espelha */
+  colOf:[4,5,6,7,8,7,6,5,4,3,2,1,0,1,2,3],
+  flipOf:[0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],
+  player:null,playerFlash:null,rival:null,rivalFlash:null,
+  sig:'',baking:null,tris:0,bakeMs:0,loading:false};
+function spriteSig(){try{return JSON.stringify(session.equipped);}catch(e){return '';}}
+function bakeVariantGroup(isPlayer){
   var eq=session.equipped;
   var outfit=eq.outfit?itemById(eq.outfit):null;
-  var sig=(isPlayer?'P':'R')+'|q'+SET.quality+'|'+(isPlayer?JSON.stringify(eq):'');
-  var inst=matchPool[i];
-  if(inst&&inst.sig===sig)return inst;
-  if(inst){matchGL.scene.remove(inst.group);disposeHero3D(inst.group,false);}
-  var hero=new THREE.Group(),sway=new THREE.Group();hero.add(sway);
   var skinIt=eq.weaponSkin?itemById(eq.weaponSkin):null;
+  var hero=new THREE.Group(),sway=new THREE.Group();hero.add(sway);
+  sway.rotation.x=.015;
   var sk=isPlayer
     ?cloneSkeleton(3.02,outfit?outfit.color:null,outfit?.15:0,
         skinIt&&eq.weaponSkin!=='skin-padrao'?skinIt.accent:null,
-        skinIt&&eq.weaponSkin!=='skin-padrao'?.10:0,{match:true})
-    :cloneSkeleton(3.02,'#ff2e1a',.40,'#ff2211',.10,{match:true});
+        skinIt&&eq.weaponSkin!=='skin-padrao'?.10:0,{match:true,cell:.034})
+    :cloneSkeleton(3.02,'#ff2e1a',.40,'#ff2211',.10,{match:true,cell:.034});
   sway.add(sk.group);
+  sk.group.traverse(function(n){
+    if(n.isMesh&&n.geometry&&n.geometry.userData&&n.geometry.userData.tris)
+      SPR.tris=n.geometry.userData.tris;});
   var accParts=null;
-  if(isPlayer){ /* chapéu/mochila/luvas equipados vão junto pra partida */
+  if(isPlayer){ /* chapéu/mochila/luvas equipados vão junto no sprite */
     var acc=buildSkelAccessories(eq);sway.add(acc.group);accParts=acc.parts;
   }
-  matchGL.scene.add(hero);
-  inst={group:hero,sway:sway,mats:sk.mats,anim:sk.anim,accParts:accParts,sig:sig,trans:false,
-    baseEmissive:isPlayer?(skinIt&&eq.weaponSkin!=='skin-padrao'?.10:0):.10};
-  matchPool[i]=inst;return inst;
+  return {group:hero,sway:sway,anim:sk.anim,accParts:accParts};
 }
-function drawMatchSkeletons(sc,tx,ty){
-  var gl=ensureMatchGL();if(!gl||!G)return false;
-  var dpr=Math.max(.42,(view.dpr||1)*.95);
-  if(gl.w!==view.w||gl.h!==view.h||gl.dpr!==dpr){
-    gl.w=view.w;gl.h=view.h;gl.dpr=dpr;
-    gl.renderer.setPixelRatio(dpr);
-    gl.renderer.setSize(view.w,view.h,false);
-  }
-  var A=.66,cosA=Math.cos(A),sinA=Math.sin(A),dist=1400;
-  var cam=gl.camera;
-  cam.left=-view.w/2;cam.right=view.w/2;cam.top=view.h/2;cam.bottom=-view.h/2;
-  cam.position.set(view.w/2,view.h/2+dist*sinA,dist*cosA);
-  cam.lookAt(view.w/2,view.h/2,0);
-  cam.updateProjectionMatrix();
-  var fighters=drawMatchSkeletons._f||(drawMatchSkeletons._f=[]);
-  fighters.length=0;fighters.push(G.player);
-  for(var fj=0;fj<G.bots.length;fj++)fighters.push(G.bots[fj]);
-  for(var i=0;i<matchPool.length;i++)
-    if(matchPool[i]&&i>=fighters.length)matchPool[i].group.visible=false;
-  var animState=drawMatchSkeletons._st||(drawMatchSkeletons._st={});
-  fighters.forEach(function(e,i){
-    var inst=matchInstance(i,!!e.isPlayer);
-    var show=e.alive||e.deathT<1.45;
-    inst.group.visible=show;if(!show)return;
-    var sx=tx+e.x*sc, sy=ty+(e.y+21)*sc; /* pé no centro do anel */
-    var s=(98*sc)/(3.02*cosA);
-    inst.group.scale.set(s,s,s);
-    var Z=sy*.06;
-    var Y=view.h/2+((view.h/2-sy)+Z*sinA)/cosA;
-    inst.group.position.set(sx,Y,Z);
-    inst.group.rotation.y=Math.PI/2-e.aim;
-    var sway=inst.sway;
-    var win=(e.alive&&e.winHop&&G.phase==='roundEnd')?1:0;
-    var death=e.alive?0:clamp(e.deathT*2.4,0,1);
-    animState.phase=e.animPhase;animState.amp=(e.alive&&!win)?e.animAmp:0;
-    animState.time=G.time+(e.isPlayer?0:2.7);animState.idle=e.alive?1:0;
-    animState.lean=e.alive?e.leanAnim:0;animState.dash=e.alive?e.dashAnim:0;
-    animState.recoil=e.alive?e.recoilAnim:0;animState.hit=e.alive?e.hitAnim:0;
-    animState.reload=(e.alive&&e.reloading>0)?1:0;animState.win=win;animState.death=death;
-    /* rig por código: pernas, braços, tronco, capa e cabeça */
-    updateSkelAnim(inst.anim,animState,e.moveLX,e.moveLZ);
-    if(inst.accParts)animateSkelAccessories(inst.accParts,animState);
-    if(!e.alive){ /* cai pra trás com quique e some, fantasma 2D sobe por cima */
-      var fall=Math.min(1,e.deathT*2.7);
-      var ease=1-Math.pow(1-fall,3);
-      sway.rotation.x=-ease*1.42;
-      sway.rotation.z=ease*.35;
-      sway.position.y=Math.sin(fall*Math.PI)*.10;
-    }else{
-      var hop=win?Math.abs(Math.sin(G.time*9))*.34:0;
-      sway.position.y=hop; /* o sobe-e-desce do andar mora no rig, pé plantado */
-      sway.rotation.z=e.animAmp*Math.sin(e.animPhase)*.018;
-      sway.rotation.x=.015;
-    }
-    var hidden=e.alive&&inBush(e);
-    var opacity=!e.alive?clamp(1-Math.max(0,e.deathT-.45),0,1):(hidden?.38:1);
-    var needTrans=opacity<1;
-    inst.mats.forEach(function(m){
-      if(m.transparent!==needTrans){m.transparent=needTrans;m.needsUpdate=true;}
-      m.opacity=opacity;
-      var ei=e.hitFlash>0?.9:inst.baseEmissive;
-      if(m.emissiveIntensity!==ei)m.emissiveIntensity=ei;
+function startSpriteBake(onlyPlayer){
+  if(SKEL.state!=='ready'||!window.THREE)return false;
+  var sig=spriteSig();
+  if(SPR.baking&&SPR.baking.sig===sig)return true;
+  if(SPR.baking)finishSpriteBake(SPR.baking,true); /* descarta o assado velho */
+  try{
+    var atlasW=SPR.cols*SPR.cellW,atlasH=SPR.poses*SPR.cellH;
+    var cv=document.createElement('canvas');cv.width=atlasW;cv.height=atlasH;
+    var renderer=new THREE.WebGLRenderer({canvas:cv,antialias:false,alpha:true,
+      stencil:false,preserveDrawingBuffer:true});
+    renderer.setPixelRatio(1);renderer.setSize(atlasW,atlasH,false);
+    renderer.setClearColor(0x000000,0);
+    renderer.setScissorTest(true);
+    if(THREE.ACESFilmicToneMapping)renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.5;
+    if(THREE.SRGBColorSpace)renderer.outputColorSpace=THREE.SRGBColorSpace;
+    var scene=new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff,0x9a7a4e,2.7));
+    var sun=new THREE.DirectionalLight(0xfff2d8,3.4);
+    sun.position.set(3.2,6.2,4.2);scene.add(sun);
+    /* mesma câmera inclinada da referência: frente vista de cima, pé no anel */
+    var A=.54,halfH=1.55 /* menos de cima: rosto e corpo leem melhor */,halfW=halfH*SPR.cellW/SPR.cellH;
+    var camera=new THREE.OrthographicCamera(-halfW,halfW,halfH,-halfH,.1,30);
+    camera.position.set(0,1.45+10*Math.sin(A),10*Math.cos(A));
+    camera.lookAt(0,1.45,0);
+    var variants=[];
+    [true,false].forEach(function(isPlayer){
+      if(!isPlayer&&(onlyPlayer&&SPR.rival))return;
+      var built=bakeVariantGroup(isPlayer);
+      scene.add(built.group);
+      var atlas=document.createElement('canvas');
+      atlas.width=atlasW;atlas.height=atlasH;
+      var flash=document.createElement('canvas');
+      flash.width=atlas.width;flash.height=atlas.height;
+      variants.push({isPlayer:isPlayer,built:built,atlas:atlas,flash:flash,
+        ctx:atlas.getContext('2d'),fctx:flash.getContext('2d')});
     });
-  });
-  gl.renderer.render(gl.scene,cam);
-  return true;
+    SPR.baking={sig:sig,renderer:renderer,canvas:cv,scene:scene,camera:camera,
+      variants:variants,vi:0,pose:0,dir:0,done:0,
+      total:variants.length*SPR.poses*SPR.cols,t0:performance.now()};
+    return true;
+  }catch(e){SPR.baking=null;return false;}
+}
+function bakePoseState(pose){
+  if(pose===0)return{phase:0,amp:0,time:1.3,idle:1,lean:0,dash:0,recoil:0,hit:0,reload:0,win:0,death:0};
+  if(pose===9)return{phase:0,amp:0,time:2.2,idle:0,lean:0,dash:0,recoil:0,hit:0,reload:0,win:1,death:0};
+  if(pose===10)return{phase:0,amp:0,time:2,idle:0,lean:-.08,dash:0,recoil:1,hit:0,reload:0,win:0,death:0}; /* atirar: arco recua, corpo firme */
+  if(pose===11)return{phase:0,amp:0,time:2,idle:0,lean:0,dash:0,recoil:0,hit:0,reload:0,win:0,death:1}; /* morrer: braços caem, corpo cede */
+  var f=pose-1;
+  return{phase:f/8*Math.PI*2,amp:1,time:2+f*.13,idle:0,lean:.17,dash:0,recoil:0,hit:0,reload:0,win:0,death:0};
+}
+/* assa em fatias de budgetMs: retorna true quando terminou tudo */
+function bakeStep(budgetMs){
+  var job=SPR.baking;if(!job)return true;
+  var t0=performance.now();
+  while(job.vi<job.variants.length){
+    var v=job.variants[job.vi];
+    for(var i=0;i<job.variants.length;i++)
+      job.variants[i].built.group.visible=(job.variants[i]===v);
+    var st=bakePoseState(job.pose);
+    updateSkelAnim(v.built.anim,st,0,1);
+    if(v.built.accParts)animateSkelAccessories(v.built.accParts,st);
+    v.built.group.rotation.y=Math.PI/2-SPR.bakedDirs[job.dir]*(Math.PI*2/SPR.dirs);
+    var dx=job.dir*SPR.cellW,dy=job.canvas.height-(job.pose+1)*SPR.cellH;
+    job.renderer.setViewport(dx,dy,SPR.cellW,SPR.cellH);
+    job.renderer.setScissor(dx,dy,SPR.cellW,SPR.cellH);
+    job.renderer.render(job.scene,job.camera);
+    job.done++;
+    job.dir++;if(job.dir>=SPR.cols){job.dir=0;job.pose++;}
+    if(job.pose>=SPR.poses){
+      /* variante pronta: uma cópia só do atlas inteiro, depois limpa */
+      v.ctx.drawImage(job.canvas,0,0);
+      job.renderer.setScissorTest(false);
+      job.renderer.setViewport(0,0,job.canvas.width,job.canvas.height);
+      job.renderer.clear();
+      job.renderer.setScissorTest(true);
+      job.vi++;job.pose=0;job.dir=0;
+    }
+    if(performance.now()-t0>=budgetMs)break;
+  }
+  if(job.vi>=job.variants.length){finishSpriteBake(job,false);return true;}
+  return false;
+}
+function finishSpriteBake(job,discard){
+  if(!discard){
+    job.variants.forEach(function(v){
+      /* versão branca da silhueta pro flash de dano, numa passada só */
+      v.fctx.drawImage(v.atlas,0,0);
+      v.fctx.globalCompositeOperation='source-in';
+      v.fctx.fillStyle='#ffffff';
+      v.fctx.fillRect(0,0,v.flash.width,v.flash.height);
+      v.fctx.globalCompositeOperation='source-over';
+      if(v.isPlayer){SPR.player=v.atlas;SPR.playerFlash=v.flash;}
+      else{SPR.rival=v.atlas;SPR.rivalFlash=v.flash;}
+    });
+    SPR.sig=job.sig;SPR.bakeMs=performance.now()-job.t0;
+  }
+  job.variants.forEach(function(v){disposeHero3D(v.built.group,false);});
+  try{job.renderer.dispose();
+    var gl=job.renderer.getContext();
+    var ext=gl.getExtension('WEBGL_lose_context');if(ext)ext.loseContext();
+  }catch(e){}
+  if(SPR.baking===job)SPR.baking=null;
+  publishPerf();
+}
+/* garante sprite atual; re-assa em segundo plano se o equipamento mudou.
+   Enquanto re-assa, o sprite anterior continua valendo (zero trava). */
+function ensureSprites(){
+  if(SKEL.state!=='ready')return false;
+  if(SPR.player&&SPR.rival&&SPR.sig===spriteSig())return true;
+  if(!SPR.baking||SPR.baking.sig!==spriteSig())startSpriteBake(!!SPR.rival);
+  return !!(SPR.player&&SPR.rival);
+}
+function drawSkelSprite(c,e,atlas,hidden){
+  var dir=Math.round(e.aim/(Math.PI*2/SPR.dirs))%SPR.dirs;
+  if(dir<0)dir+=SPR.dirs;
+  var pose=0,hop=0;
+  if(!e.alive)pose=11; /* quadro de morrer do atlas */
+  else if(e.recoilAnim>.28&&e.animAmp<=.45)pose=10; /* quadro de atirar */
+  else if(e.winHop&&G&&G.phase==='roundEnd'){
+    pose=9;hop=Math.abs(Math.sin(G.time*9))*13; /* vitória: braços pra cima + pulinho */
+  }else if(e.alive&&e.animAmp>.12){
+    var ph=e.animPhase;
+    if(e.moveLZ<-.35)ph=-ph; /* recuando de frente: passada ao contrário */
+    var f=Math.floor((((ph%(Math.PI*2))+Math.PI*2)%(Math.PI*2))/(Math.PI*2)*8)%8;
+    pose=1+f;
+  }
+  var dh=118,dw=dh*SPR.cellW/SPR.cellH;
+  var rec=e.alive?clamp(e.recoilAnim,0,1.2)*4.5:0; /* recuo do tiro no corpo */
+  var ox=-Math.cos(e.aim)*rec,oy=-Math.sin(e.aim)*rec*.5-hop;
+  var breathe=(e.alive&&pose===0&&e.animAmp<=.12)
+    ?1+Math.sin((G?G.time:0)*2.2+(e.isPlayer?0:2.7))*.012:1;
+  c.save();
+  if(hidden)c.globalAlpha=.38;
+  if(!e.alive){ /* cai pra trás girando e some; fantasma sobe por cima */
+    var fall=Math.min(1,e.deathT*2.7),ease=1-Math.pow(1-fall,3);
+    c.globalAlpha=clamp(1-Math.max(0,e.deathT-.45),0,1);
+    c.translate(0,21);
+    c.rotate(ease*1.32*(Math.cos(e.aim)>=0?-1:1));
+    c.translate(0,-21);
+  }
+  var img=(e.alive&&e.hitFlash>0)
+    ?(e.isPlayer?SPR.playerFlash:SPR.rivalFlash):atlas;
+  if(!img)img=atlas;
+  if(SPR.flipOf[dir]){c.translate(ox,0);c.scale(-1,1);c.translate(-ox,0);}
+  c.drawImage(img,SPR.colOf[dir]*SPR.cellW,pose*SPR.cellH,SPR.cellW,SPR.cellH,
+    -dw/2+ox,21-dh*.901*breathe+oy,dw,dh*breathe);
+  c.restore();
 }
 
 function renderLobbyChar(t){renderStage3D('lobby',lobbyChar,t);}
@@ -3611,8 +3695,8 @@ function addSkelMasks(geo){
    50 mil triângulos; na partida o personagem tem ~90px, então ~15-20 mil
    com a mesma silhueta/textura. Lobby/loja seguem com o modelo inteiro. */
 var skelLowCache={};
-function skelLowGeo(src){
-  var cell=SET.quality===0?.027:(SET.quality===1?.022:.016);
+function skelLowGeo(src,cellOverride){
+  var cell=cellOverride||(SET.quality===0?.027:(SET.quality===1?.022:.016));
   if(skelLowCache[cell])return skelLowCache[cell];
   var pos=src.getAttribute('position'),nor=src.getAttribute('normal'),
       uv=src.getAttribute('uv'),idx=src.getIndex(),n=pos.count;
@@ -3687,7 +3771,7 @@ function cloneSkeleton(targetH,tintHex,tintAmt,emissiveHex,emissiveAmt,opts){
       n.castShadow=!match;n.receiveShadow=false;
       n.frustumCulled=false;
       if(match){
-        n.geometry=skelLowGeo(n.geometry);
+        n.geometry=skelLowGeo(n.geometry,opts&&opts.cell);
         n.material=applySkelAnim(skelMatchMat(n.material,tintHex,tintAmt,emissiveHex,emissiveAmt),anim,false);
       }else{
         addSkelMasks(n.geometry);
@@ -3728,15 +3812,27 @@ function loadSkeleton(){
           SKEL.size=box.getSize(new THREE.Vector3());
           SKEL.center=box.getCenter(new THREE.Vector3());
           SKEL.minY=box.min.y;
-          SKEL.state='ready';setPct(100);
+          SKEL.state='ready';setPct(68);
           makeSkelPortrait();
           drawPortrait();
         }catch(e){SKEL.state='error';}
-        finish(SKEL.state==='ready');
+        if(SKEL.state!=='ready'){finish(false);return;}
+        /* v11: assa os sprites da partida aqui, uma vez, com a barra
+           andando — depois a partida roda sem 3D ao vivo e não trava */
+        SPR.loading=true;
+        var sub=document.querySelector('.loadSub');
+        if(sub)sub.textContent='Preparando o Esqueleto Arqueiro pra partida…';
+        if(!startSpriteBake(false)){SPR.loading=false;setPct(100);finish(true);return;}
+        (function bakeLoop(){
+          var done=bakeStep(40),job=SPR.baking;
+          if(job&&job.total)setPct(68+job.done/job.total*31);
+          if(done){SPR.loading=false;setPct(100);finish(true);}
+          else setTimeout(bakeLoop,0);
+        })();
       },
       function(ev){
-        if(ev&&ev.total>0)setPct(6+ev.loaded/ev.total*90);
-        else if(ev&&ev.loaded)setPct(Math.min(92,6+ev.loaded/2200000*90));
+        if(ev&&ev.total>0)setPct(6+ev.loaded/ev.total*60);
+        else if(ev&&ev.loaded)setPct(Math.min(66,6+ev.loaded/2200000*60));
       },
       function(){SKEL.state='error';finish(false);});
   }catch(e){SKEL.state='error';finish(false);}
@@ -3980,7 +4076,7 @@ function renderStage3D(key,canvas,t){
   stage.lastT=t;
   if(stage.w!==w||stage.h!==h){
     stage.w=w;stage.h=h;
-    var pr=SET.quality===0?.85:(SET.quality===1?1:1.35);
+    var pr=SET.quality===0?.68:(SET.quality===1?.84:1.12); /* v11: lobby detalhado, DPR baixo */
     stage.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,pr));
     stage.renderer.setSize(w,h,false);
     stage.camera.aspect=w/h;
@@ -4022,7 +4118,7 @@ function renderStage3D(key,canvas,t){
   stage.ringCyan.material.emissiveIntensity=1.9+Math.sin(t*3.1)*.55;
   stage.ringGold.material.emissiveIntensity=1.3+Math.cos(t*2.6)*.45;
   var pos=stage.points.geometry.attributes.position;
-  var pDraw=SET.quality===0?34:(SET.quality===1?56:80);
+  var pDraw=SET.quality===0?22:(SET.quality===1?38:64);
   stage.points.geometry.setDrawRange(0,pDraw);
   for(var i=0;i<pDraw;i++){var sd=stage.pSeed[i];
     sd.y+=sd.s*.016;if(sd.y>3.45)sd.y=0;
@@ -4597,6 +4693,8 @@ function tryFullscreen(){
 }
 function startMatch(){
   audio();SFX.click();tryFullscreen();perfReset();
+  ensureSprites();
+  if(!SPR.player&&SPR.baking){while(!bakeStep(60)){} /* segurança: termina de assar antes da contagem */}
   PERF.dashDeg=-1;PERF.reloadPct=-1;PERF.zoneOp='';PERF.pausedDrawn=false;
   newGame(selMode,selDiff);
   screen='game';
@@ -4627,7 +4725,7 @@ function endMatch(won){
   else{SFX.lose();vibrate(200);}
 }
 function confetti(){
-  for(var i=0;i<64;i++){
+  for(var i=0;i<36;i++){
     if(!addP(200+Math.random()*(W-400),-20-Math.random()*160,
       Math.random()*90-45,130+Math.random()*160,2.4+Math.random(),
       4+Math.random()*5,['#ffd23e','#ff5a2a','#4ade80','#7dd3fc','#ff9ecb'][i%5],60,0))break;
@@ -4638,6 +4736,7 @@ function togglePause(force){
   G.paused=force===true?true:!G.paused;
   if(G.paused){
     $('pauseSub').textContent=(G.mode==='x1'?('Placar '+G.scoreP+' × '+G.scoreB):('Onda '+G.wave+' de 3'))+' · Arena X1';
+    $('perfLine').textContent=PERF.fps?('Desempenho: '+PERF.fps+' FPS · quadro '+PERF.frameEma.toFixed(1)+'ms · resolução '+Math.round(view.dpr*100)+'%'):'';
     $('pauseVol').value=Math.round(SET.volume*100);
     $('pauseOverlay').classList.remove('hidden');
     input.firing=false;input.mouseFire=false;fireBtn.classList.remove('firing');
@@ -4816,13 +4915,19 @@ function frame(now){
       var halfRate=G.phase==='over'||PERF.skipRender;
       if(!halfRate||PERF.parity)render();
       PERF.mmT-=dt;
-      if(PERF.mmT<=0){PERF.mmT=.125;drawMinimap();}
+      if(PERF.mmT<=0){PERF.mmT=.2;drawMinimap();}
     }
   }
-  /* palco do lobby/loja NÃO renderiza na partida, e vice-versa */
+  /* palco do lobby/loja NÃO renderiza na partida, e vice-versa (pausa total) */
+  var loadingChar=SKEL.state==='loading'||SPR.loading;
   if(heroAutoT>0)heroAutoT-=dt;
-  else if((screen==='lobby'||shopOpen)&&!heroDrag)heroRot+=dt*.45;
-  if(shopOpen)renderShopChar(now/1000);
+  else if(!loadingChar&&(screen==='lobby'||shopOpen)&&!heroDrag)heroRot+=dt*.45;
+  if(!loadingChar&&(screen==='lobby'||shopOpen)){
+    ensureSprites();
+    if(SPR.baking)bakeStep(4); /* re-assa em fatias curtas, só fora da partida */
+  }
+  if(loadingChar){/* carregando/assando: palco 3D totalmente pausado */}
+  else if(shopOpen)renderShopChar(now/1000);
   else if(screen==='lobby')renderLobbyChar(now/1000);
   if(screen==='game'&&G&&!G.paused&&(G.phase==='play'||G.phase==='count'))
     perfTick(rawMs,performance.now()-work0,dt);
