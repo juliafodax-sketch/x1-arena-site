@@ -442,7 +442,7 @@
         <div class="howRow"><span>POLEGAR ANDA ONDE ENCOSTAR</span><span>SEGURE ATIRA · ARRASTE MIRA</span><span>CADEADO TRAVA A DIREÇÃO</span></div>
       </div>
     </div>
-    <div id="versionSeal">v8</div>
+    <div id="versionSeal">v9</div>
   </section>
 
   <section id="shopOverlay" class="hidden">
@@ -1275,6 +1275,7 @@ var particleCap=function(){return SET.quality===0?110:(SET.quality===1?220:340);
 function makeFighter(x,y,isPlayer,name,color){
   return {x:x,y:y,vx:0,vy:0,r:24,isPlayer:!!isPlayer,name:name,color:color,glowT:0,glowColor:'#ffd23e',
     hp:100,maxHp:100,alive:true,aim:isPlayer?0:Math.PI,walk:Math.random()*6,moving:false,lean:0,
+    animPhase:Math.random()*6,animAmp:0,animSpeed:0,leanAnim:0,dashAnim:0,recoilAnim:0,hitAnim:0,moveLX:0,moveLZ:1,
     weapon:'rifle',ammo:30,prevWeapon:null,prevAmmo:0,reloading:0,fireCd:0,flash:0,bloom:0,
     dashCd:0,dashT:0,dashDx:1,dashDy:0,shieldT:0,speedT:0,doubleT:0,hitFlash:0,deathT:0,stepT:0,
     emote:'',emoteT:0,winHop:0,locked:false,lockAim:isPlayer?0:Math.PI,
@@ -1420,6 +1421,7 @@ function shoot(e){
       trail:(e.isPlayer&&equippedItem('trail')&&session.equipped.trail!=='rastro-nenhum')?equippedItem('trail').color:null});
   }
   e.ammo--;e.flash=.07;e.bloom=Math.min(.14,e.bloom+wp.bloom);
+  e.recoilAnim=Math.min(1.25,(e.recoilAnim||0)+(e.weapon==='sniper'?1.15:e.weapon==='shotgun'?.92:e.weapon==='mg'?.42:.58));
   /* recuo empurra o atirador */
   e.vx-=Math.cos(e.aim)*(e.weapon==='sniper'?150:e.weapon==='shotgun'?110:26);
   e.vy-=Math.sin(e.aim)*(e.weapon==='sniper'?150:e.weapon==='shotgun'?110:26);
@@ -1460,7 +1462,7 @@ function damage(target,amount,fromPlayer,knock,ang){
   if(target.shieldT>0){amount=Math.round(amount*.35);spawnP(target.x,target.y,5,['#7dd3fc','#fff'],140,.25,4,0);}
   var crit=fromPlayer&&Math.random()<.12;
   if(crit)amount=Math.round(amount*1.6);
-  target.hp-=amount;target.hitFlash=.14;
+  target.hp-=amount;target.hitFlash=.14;target.hitAnim=1;
   if(knock&&ang!==undefined){target.vx+=Math.cos(ang)*knock;target.vy+=Math.sin(ang)*knock;}
   var dSide=Math.random()<.5?-1:1;
   floater(target.x+dSide*(34+Math.random()*10),target.y-14,(crit?'CRÍTICO ':'')+'-'+amount,
@@ -1720,8 +1722,28 @@ function moveFighter(e,tx,ty,maxSpeed,dt){
   var f=Math.max(0,1-friction*dt);
   if(e.dashT<=0){e.vx*=f;e.vy*=f;}
   e.x+=e.vx*dt;e.y+=e.vy*dt;
-  e.moving=sp>36;
-  if(e.moving)e.walk+=dt*(6+sp/26);
+  /* passada de verdade: amplitude e ritmo nascem da velocidade real.
+     Devagar = passinho curto e lento; correndo = passada larga e rápida,
+     com a velocidade do pé casando com a do corpo pra não deslizar. */
+  var realSp=Math.hypot(e.vx,e.vy);
+  e.animSpeed=realSp;
+  e.moving=realSp>30;
+  var targetAmp=(e.dashT>0||realSp<24)?0:clamp(Math.sqrt(realSp/258),0,1);
+  e.animAmp+=(targetAmp-e.animAmp)*Math.min(1,dt*(targetAmp>e.animAmp?11:7.5));
+  if(targetAmp===0&&e.animAmp<.012)e.animAmp=0;
+  if(e.animAmp>.003)e.animPhase+=dt*12.8*e.animAmp;
+  e.walk=e.animPhase;
+  if(realSp>24){ /* direção do andar no corpo dele: frente/lado (recuar e strafe andam certo) */
+    var fwd=(e.vx*Math.cos(e.aim)+e.vy*Math.sin(e.aim))/realSp;
+    var right=(-e.vx*Math.sin(e.aim)+e.vy*Math.cos(e.aim))/realSp;
+    var kDir=Math.min(1,dt*10);
+    e.moveLX+=(-right-e.moveLX)*kDir;
+    e.moveLZ+=(fwd-e.moveLZ)*kDir;
+    var ml=Math.hypot(e.moveLX,e.moveLZ)||1;
+    e.moveLX/=ml;e.moveLZ/=ml;
+  }
+  var leanTarget=e.dashT>0?.62:clamp(realSp/258,0,1)*.17;
+  e.leanAnim+=(leanTarget-e.leanAnim)*Math.min(1,dt*8);
   e.lean+= ((tx?clamp(tx,-1,1)*.14:0)-e.lean)*Math.min(1,dt*9);
   collide(e);
 }
@@ -1733,6 +1755,10 @@ function tickFighter(e,dt){
       G.particles.push({x:e.x,y:e.y+18,vx:-e.dashDx*60,vy:-8,t:0,life:.45,size:6,grow:9,color:'rgba(216,204,172,.5)',grav:-20});
   }
   if(e.dashCd>0)e.dashCd-=dt;
+  e.dashAnim+=(((e.dashT>0)?1:0)-e.dashAnim)*Math.min(1,dt*(e.dashT>0?20:6.5));
+  e.recoilAnim*=Math.exp(-dt*9);
+  e.hitAnim*=Math.exp(-dt*7);
+  if(G.phase!=='play')e.animAmp*=Math.exp(-dt*6);
   if(e.flash>0)e.flash-=dt;
   if(e.hitFlash>0)e.hitFlash-=dt;
   if(e.shieldT>0)e.shieldT-=dt;
@@ -1755,7 +1781,7 @@ function tickFighter(e,dt){
   if(e.alive&&e.moving){
     e.stepT-=dt;
     if(e.stepT<=0){
-      e.stepT=.27;
+      e.stepT=e.animAmp>.05?Math.PI/(12.8*e.animAmp):.27; /* poeira no ritmo do pé */
       if(e.isPlayer)SFX.step();
       for(var dp=0;dp<2;dp++)
         if(G.particles.length<particleCap())
@@ -2813,11 +2839,12 @@ function matchInstance(i,isPlayer){
     :cloneSkeleton(3.02,'#ff2e1a',.40,'#ff2211',.10);
   sk.mats.forEach(function(m){m.metalness=Math.min(m.metalness==null?.2:m.metalness,.25);});
   sway.add(sk.group);
+  var accParts=null;
   if(isPlayer){ /* chapéu/mochila/luvas equipados vão junto pra partida */
-    var acc=buildSkelAccessories(eq);sway.add(acc.group);
+    var acc=buildSkelAccessories(eq);sway.add(acc.group);accParts=acc.parts;
   }
   matchGL.scene.add(hero);
-  inst={group:hero,sway:sway,mats:sk.mats,sig:sig,trans:false,
+  inst={group:hero,sway:sway,mats:sk.mats,anim:sk.anim,accParts:accParts,sig:sig,trans:false,
     baseEmissive:isPlayer?(skinIt&&eq.weaponSkin!=='skin-padrao'?.10:0):.10};
   matchPool[i]=inst;return inst;
 }
@@ -2850,20 +2877,28 @@ function drawMatchSkeletons(sc,tx,ty){
     inst.group.position.set(sx,Y,Z);
     inst.group.rotation.y=Math.PI/2-e.aim;
     var sway=inst.sway;
-    if(!e.alive){ /* cai pra trás e some, fantasma 2D sobe por cima */
+    var win=(e.alive&&e.winHop&&G.phase==='roundEnd')?1:0;
+    var death=e.alive?0:clamp(e.deathT*2.4,0,1);
+    var animState={
+      phase:e.animPhase,amp:(e.alive&&!win)?e.animAmp:0,
+      time:G.time+(e.isPlayer?0:2.7),idle:e.alive?1:0,
+      lean:e.alive?e.leanAnim:0,dash:e.alive?e.dashAnim:0,
+      recoil:e.alive?e.recoilAnim:0,hit:e.alive?e.hitAnim:0,
+      reload:(e.alive&&e.reloading>0)?1:0,win:win,death:death};
+    /* rig por código: pernas, braços, tronco, capa e cabeça */
+    updateSkelAnim(inst.anim,animState,e.moveLX,e.moveLZ);
+    if(inst.accParts)animateSkelAccessories(inst.accParts,animState);
+    if(!e.alive){ /* cai pra trás com quique e some, fantasma 2D sobe por cima */
       var fall=Math.min(1,e.deathT*2.7);
-      sway.rotation.x=-fall*1.42;
-      sway.rotation.z=fall*.35;
-      sway.position.y=0;
+      var ease=1-Math.pow(1-fall,3);
+      sway.rotation.x=-ease*1.42;
+      sway.rotation.z=ease*.35;
+      sway.position.y=Math.sin(fall*Math.PI)*.10;
     }else{
-      var hop=(e.winHop&&G.phase==='roundEnd')?Math.abs(Math.sin(G.time*9))*.34:0;
-      sway.position.y=(e.moving?Math.abs(Math.sin(e.walk))*.085
-        :Math.sin(G.time*2.4+e.walk)*.018)+hop;
-      sway.rotation.z=e.moving?Math.sin(e.walk)*.085
-        :Math.sin(G.time*1.7+e.walk)*.02;
-      sway.rotation.x=(e.moving?.15:.035)
-        -(e.flash>0?(e.flash/.07)*.11:0) /* recuo do tiro */
-        +(e.reloading>0?.10:0);
+      var hop=win?Math.abs(Math.sin(G.time*9))*.34:0;
+      sway.position.y=hop; /* o sobe-e-desce do andar mora no rig, pé plantado */
+      sway.rotation.z=e.animAmp*Math.sin(e.animPhase)*.018;
+      sway.rotation.x=.015;
     }
     var hidden=e.alive&&inBush(e);
     var opacity=!e.alive?clamp(1-Math.max(0,e.deathT-.45),0,1):(hidden?.38:1);
@@ -3274,8 +3309,13 @@ function buildHero3D(eq){
    otimizadas pra caber no aparelho sem perder o detalhe visível). Ele é o
    principal: palco do lobby/loja girando com idle vivo e, na partida, o
    jogador e o rival (variação vermelha do mesmo modelo) em 3D sobre a arena.
-   O modelo não traz animações embutidas: respiração, balanço, passinho,
-   recuo do tiro e queda são animados por código no corpo inteiro. */
+   O modelo não traz animações embutidas nem ossos (é uma malha só): o rig
+   é por código no shader de vértices, separando o corpo por região com
+   pesos suaves — pernas alternando com joelho e pé, braços balançando ao
+   contrário (arco junto), tronco subindo/descendo, girando e inclinando
+   na direção do andar, capa e lenço voando atrás, cabeça acompanhando.
+   Andar, parar, dash, recuo do tiro, recarga, vitória, morte e o idle do
+   lobby saem todos desse rig, no jogador e no rival. */
 var SKEL={state:'idle',proto:null,size:null,center:null,minY:0,portrait:null,startedAt:0};
 function skelTintMat(mat,tintHex,amt,emissiveHex,emissiveAmt){
   var m=mat.clone();
@@ -3286,14 +3326,227 @@ function skelTintMat(mat,tintHex,amt,emissiveHex,emissiveAmt){
   if('envMapIntensity' in m)m.envMapIntensity=.55;
   return m;
 }
+/* ---- Rig do Esqueleto Arqueiro (shader de vértices) ----
+   Coordenadas do modelo já em pé: x lado, y altura 0..1.08, z frente.
+   Cada região gira em volta da sua junta (quadril, joelho, ombro, cintura,
+   pescoço) com peso suave, então nada rasga nem descola. */
+var SKEL_ANIM_GLSL=[
+'uniform mat3 uLegMatL;uniform mat3 uLegMatR;uniform mat3 uKneeMatL;uniform mat3 uKneeMatR;',
+'uniform mat3 uFootMatL;uniform mat3 uFootMatR;uniform mat3 uArmMatL;uniform mat3 uArmMatR;',
+'uniform mat3 uForeMatL;uniform mat3 uForeMatR;uniform mat3 uTorsoMat;uniform mat3 uHeadMat;',
+'uniform float uBob;uniform float uBreath;uniform vec2 uLegLift;',
+'uniform float uCapeBack;uniform float uCapeSway;uniform float uCapePhase;uniform float uCapeLift;',
+'uniform float uScarf;uniform float uHeadBob;',
+'vec3 skelDeform(vec3 q,inout vec3 nrm){',
+'  vec3 oq=q;',
+'  float side=oq.x<0.0?-1.0:1.0;',
+'  float legMask=(1.0-smoothstep(0.30,0.40,oq.y))*smoothstep(0.005,0.055,abs(oq.x))',
+'    *(1.0-smoothstep(0.235,0.30,abs(oq.x)))*smoothstep(-0.24,-0.13,oq.z);',
+'  float armMask=smoothstep(0.20,0.30,oq.y)*(1.0-smoothstep(0.54,0.64,oq.y))',
+'    *smoothstep(0.145,0.215,abs(oq.x));',
+'  float upperMask=smoothstep(0.27,0.43,oq.y);',
+'  float headMask=smoothstep(0.56,0.70,oq.y);',
+'  float capeMask=(1.0-smoothstep(-0.16,-0.07,oq.z))*(1.0-smoothstep(0.52,0.68,oq.y))',
+'    *smoothstep(0.10,0.24,oq.y);',
+'  float scarfMask=smoothstep(0.10,0.19,oq.z)*(1.0-smoothstep(0.46,0.58,oq.y))',
+'    *smoothstep(0.24,0.34,oq.y);',
+'  mat3 legMat;mat3 kneeMat;mat3 footMat;mat3 armMat;mat3 foreMat;float legLift;',
+'  if(side<0.0){legMat=uLegMatL;kneeMat=uKneeMatL;footMat=uFootMatL;',
+'    armMat=uArmMatL;foreMat=uForeMatL;legLift=uLegLift.x;}',
+'  else{legMat=uLegMatR;kneeMat=uKneeMatR;footMat=uFootMatR;',
+'    armMat=uArmMatR;foreMat=uForeMatR;legLift=uLegLift.y;}',
+'  if(legMask>0.002){',
+'    vec3 hip=vec3(side*0.105,0.345,0.0);',
+'    vec3 legP=hip+legMat*(q-hip);',
+'    vec3 knee=vec3(side*0.105,0.175,0.0);',
+'    float kneeMask=legMask*(1.0-smoothstep(0.15,0.23,oq.y));',
+'    legP=mix(legP,knee+kneeMat*(legP-knee),kneeMask);',
+'    vec3 ankle=vec3(side*0.105,0.085,0.0);',
+'    float footMask=legMask*(1.0-smoothstep(0.06,0.12,oq.y));',
+'    legP=mix(legP,ankle+footMat*(legP-ankle),footMask);',
+'    legP.y+=legLift;',
+'    q=mix(q,legP,legMask);',
+'    nrm=normalize(mix(nrm,legMat*nrm,legMask));',
+'  }',
+'  if(armMask>0.002){',
+'    vec3 shoulder=vec3(side*0.215,0.565,0.0);',
+'    vec3 armP=shoulder+armMat*(q-shoulder);',
+'    vec3 elbow=vec3(side*0.24,0.42,0.0);',
+'    float foreMask=armMask*(1.0-smoothstep(0.34,0.44,oq.y));',
+'    armP=mix(armP,elbow+foreMat*(armP-elbow),foreMask);',
+'    q=mix(q,armP,armMask);',
+'    nrm=normalize(mix(nrm,armMat*nrm,armMask));',
+'  }',
+'  float chestMask=smoothstep(0.34,0.46,oq.y)*(1.0-smoothstep(0.58,0.70,oq.y));',
+'  float breath=mix(1.0,uBreath,chestMask);',
+'  q.x*=breath;q.z*=breath;',
+'  q.y+=upperMask*uBob;',
+'  vec3 waist=vec3(0.0,0.34,0.0);',
+'  q=mix(q,waist+uTorsoMat*(q-waist),upperMask);',
+'  nrm=normalize(mix(nrm,uTorsoMat*nrm,upperMask));',
+'  if(headMask>0.002){',
+'    vec3 neck=vec3(0.0,0.62,0.0);',
+'    q=mix(q,neck+uHeadMat*(q-neck),headMask);',
+'    nrm=normalize(mix(nrm,uHeadMat*nrm,headMask));',
+'    q.y+=headMask*uHeadBob;',
+'  }',
+'  if(capeMask>0.002){',
+'    float wave=sin(uCapePhase-oq.y*7.0+oq.x*4.0);',
+'    q.z-=capeMask*uCapeBack*(0.72+0.28*wave);',
+'    q.x+=capeMask*uCapeSway*(0.62-oq.y);',
+'    q.y+=capeMask*uCapeLift*(0.62-oq.y);',
+'  }',
+'  q.z+=scarfMask*uScarf;',
+'  q.y+=scarfMask*uScarf*0.35;',
+'  return q;',
+'}',
+'vec3 skelPos;',
+'vec3 skelPosition(vec3 p){',
+'  vec3 q=vec3(p.x,-p.z,p.y);vec3 n=vec3(0.0,0.0,1.0);',
+'  q=skelDeform(q,n);return vec3(q.x,q.z,-q.y);}',
+'vec3 skelBegin(vec3 nrm,vec3 p){',
+'  vec3 q=vec3(p.x,-p.z,p.y);vec3 n=vec3(nrm.x,-nrm.z,nrm.y);',
+'  q=skelDeform(q,n);skelPos=vec3(q.x,q.z,-q.y);',
+'  return normalize(vec3(n.x,n.z,-n.y));}',
+''
+].join('\n');
+function makeSkelAnim(){
+  function m(){return {value:new THREE.Matrix3()};}
+  return {uLegMatL:m(),uLegMatR:m(),uKneeMatL:m(),uKneeMatR:m(),
+    uFootMatL:m(),uFootMatR:m(),uArmMatL:m(),uArmMatR:m(),
+    uForeMatL:m(),uForeMatR:m(),uTorsoMat:m(),uHeadMat:m(),
+    uBob:{value:0},uBreath:{value:1},uLegLift:{value:new THREE.Vector2(0,0)},
+    uCapeBack:{value:.018},uCapeSway:{value:0},uCapePhase:{value:0},uCapeLift:{value:0},
+    uScarf:{value:.01},uHeadBob:{value:0}};
+}
+/* ângulos do rig calculados aqui (barato) e entregues prontos pro shader:
+   pernas alternando com joelho/pé, braços ao contrário, tronco inclinando
+   na direção do andar, capa atrás, cabeça olhando em volta no idle. */
+var skelTmp=null;
+function updateSkelAnim(anim,st,moveLX,moveLZ){
+  if(!anim||!window.THREE)return;
+  if(!skelTmp)skelTmp={q:new THREE.Quaternion(),q2:new THREE.Quaternion(),
+    m4:new THREE.Matrix4(),axis:new THREE.Vector3(),
+    x:new THREE.Vector3(1,0,0),y:new THREE.Vector3(0,1,0),z:new THREE.Vector3(0,0,1)};
+  var T=skelTmp,amp=st.amp,phase=st.phase,t=st.time;
+  var idle=st.idle*(1-amp)*(1-st.win);
+  T.axis.set(moveLZ,0,-moveLX);
+  if(T.axis.lengthSq()<.001)T.axis.set(1,0,0);else T.axis.normalize();
+  function setMat(uniform,axis,angle){
+    T.q.setFromAxisAngle(axis,angle);
+    T.m4.makeRotationFromQuaternion(T.q);
+    uniform.value.setFromMatrix4(T.m4);
+  }
+  [-1,1].forEach(function(side){
+    var L=side<0;
+    var swing=Math.sin(phase+(L?0:Math.PI));
+    var liftRaw=Math.max(Math.cos(phase+(L?0:Math.PI)),0);
+    var lift=liftRaw*Math.sqrt(liftRaw);
+    setMat(L?anim.uLegMatL:anim.uLegMatR,T.axis,
+      -.74*amp*swing+.80*st.dash-.42*st.win+.30*st.death*side);
+    setMat(L?anim.uKneeMatL:anim.uKneeMatR,T.axis,
+      -.66*amp*lift+.38*st.dash-.60*st.win);
+    setMat(L?anim.uFootMatL:anim.uFootMatR,T.axis,.38*amp*swing);
+    var raiseRaw=Math.max(Math.sin(t*.42+(L?0:2.4)),0);
+    var raise=idle*Math.pow(raiseRaw,6)*(L?.55:.30);
+    setMat(L?anim.uArmMatL:anim.uArmMatR,T.axis,
+      .56*amp*swing+.74*st.dash+.44*st.recoil+.40*st.reload
+      -1.85*st.win-1.15*st.death-raise+idle*.07*Math.sin(t*1.7+side*1.3));
+    setMat(L?anim.uForeMatL:anim.uForeMatR,T.axis,
+      -.32*amp*(.5+.5*swing)-.22*idle-.35*st.win);
+    if(L)anim.uLegLift.value.x=amp*.055*lift+st.win*.045;
+    else anim.uLegLift.value.y=amp*.055*lift+st.win*.045;
+  });
+  var roll=amp*.085*Math.sin(phase)+idle*.028*Math.sin(t*.62)+st.hit*.10;
+  var yaw=amp*.11*Math.sin(phase)+idle*.045*Math.sin(t*.5);
+  var lean=st.lean-.26*st.recoil-.17*st.hit-.30*st.death
+    +idle*.018*Math.sin(t*2.2+.6);
+  T.q.setFromAxisAngle(T.z,roll)
+    .multiply(T.q2.setFromAxisAngle(T.y,yaw))
+    .multiply(T.q2.setFromAxisAngle(T.axis,lean));
+  T.m4.makeRotationFromQuaternion(T.q);
+  anim.uTorsoMat.value.setFromMatrix4(T.m4);
+  var headYaw=idle*.17*Math.sin(t*.55)-amp*.05*Math.sin(phase);
+  var headRoll=idle*.05*Math.sin(t*.9+1)-amp*.04*Math.sin(phase)+st.hit*.12;
+  T.q.setFromAxisAngle(T.y,headYaw)
+    .multiply(T.q2.setFromAxisAngle(T.z,headRoll));
+  T.m4.makeRotationFromQuaternion(T.q);
+  anim.uHeadMat.value.setFromMatrix4(T.m4);
+  anim.uBob.value=amp*.030*(1-Math.abs(Math.sin(phase)))-amp*.010
+    +idle*.010*Math.sin(t*2.2)+st.win*.020;
+  anim.uBreath.value=1+idle*.016*Math.sin(t*2.2)+amp*.008*Math.sin(phase*2);
+  anim.uHeadBob.value=amp*.014*Math.sin(phase*2+.8);
+  anim.uCapeBack.value=.018+.080*amp+.17*st.dash+.05*st.recoil+idle*.012;
+  anim.uCapeSway.value=idle*.035*Math.sin(t*1.9)+amp*.055*Math.sin(phase);
+  anim.uCapePhase.value=t*3.1;
+  anim.uCapeLift.value=amp*.035*Math.sin(phase*2)+st.dash*.06;
+  anim.uScarf.value=.010+.035*amp*Math.sin(phase*2+1)+idle*.010*Math.sin(t*2.6);
+}
+function applySkelAnim(mat,uniforms,hasNormal){
+  mat.onBeforeCompile=function(shader){
+    for(var k in uniforms)shader.uniforms[k]=uniforms[k];
+    shader.vertexShader=SKEL_ANIM_GLSL+shader.vertexShader
+      .replace('#include <beginnormal_vertex>','vec3 objectNormal = skelBegin(normal, position);')
+      .replace('#include <begin_vertex>',hasNormal
+        ?'vec3 transformed = skelPos;'
+        :'vec3 transformed = skelPosition(position);');
+  };
+  mat.customProgramCacheKey=function(){return hasNormal?'skel-anim-v9-n':'skel-anim-v9-p';};
+  return mat;
+}
+/* acessórios equipados acompanham o rig (chapéu na cabeça, mochila na capa,
+   orbes nas mãos, olhos na máscara) em vez de flutuar parados */
+function animateSkelAccessories(parts,st){
+  if(!parts)return;
+  var idle=st.idle*(1-st.amp)*(1-st.win);
+  var roll=st.amp*.085*Math.sin(st.phase)+idle*.028*Math.sin(st.time*.62)+st.hit*.10;
+  var bob=(st.amp*.030*(1-Math.abs(Math.sin(st.phase)))-st.amp*.010
+    +idle*.010*Math.sin(st.time*2.2)+st.win*.020)*2.786;
+  var lean=st.lean-.26*st.recoil-.17*st.hit-.30*st.death;
+  if(parts.hat){
+    parts.hat.position.set(-roll*2.0,2.96+bob+idle*.03*Math.sin(st.time*2.2),
+      .02+lean*2.0);
+    parts.hat.rotation.z=.05+roll+idle*.05*Math.sin(st.time*.9+1);
+    parts.hat.rotation.x=lean*.8;
+  }
+  if(parts.pack){
+    parts.pack.position.set(roll*-1.0,1.98+bob*.7,
+      -.50-(st.amp*.14+st.dash*.34+st.recoil*.08));
+    parts.pack.rotation.x=-.10*st.amp-.38*st.dash+.05*Math.sin(st.phase*2);
+    parts.pack.rotation.z=roll*.8;
+  }
+  if(parts.orbs)parts.orbs.forEach(function(orb,i){
+    var side=i===0?-1:1;
+    var swing=Math.sin(st.phase+(side<0?0:Math.PI));
+    var raise=idle*(side<0?Math.pow(Math.max(Math.sin(st.time*.42),0),6)*.55
+      :Math.pow(Math.max(Math.sin(st.time*.42+2.4),0),8)*.30);
+    var ang=.56*st.amp*swing+.74*st.dash+.44*st.recoil+.40*st.reload
+      -1.85*st.win-1.15*st.death-raise+idle*.07*Math.sin(st.time*1.7+side*1.3);
+    var dy=-.05,dz=.18;
+    orb.position.set(side*.68,1.57+bob+dy*Math.cos(ang)-dz*Math.sin(ang),
+      dy*Math.sin(ang)+dz*Math.cos(ang));
+  });
+  if(parts.eyes){
+    var hyaw=idle*.17*Math.sin(st.time*.55)-st.amp*.05*Math.sin(st.phase);
+    parts.eyes.forEach(function(eye,i){
+      var bx=i===0?-.105:.105;
+      eye.position.set(bx*Math.cos(hyaw)+.27*Math.sin(hyaw)-roll*1.9,
+        2.80+bob,-bx*Math.sin(hyaw)+.27*Math.cos(hyaw)+lean*1.9);
+    });
+  }
+  if(parts.badge){
+    parts.badge.rotation.y=st.time*2.4;
+    parts.badge.position.y=2.34+bob+Math.sin(st.time*2.6)*.06;
+  }
+}
 /* clone do modelo já normalizado: pés no y=0, centro em x/z=0, altura alvo */
 function cloneSkeleton(targetH,tintHex,tintAmt,emissiveHex,emissiveAmt){
-  var inner=SKEL.proto.clone(true),mats=[];
+  var inner=SKEL.proto.clone(true),mats=[],anim=makeSkelAnim();
   inner.traverse(function(n){
     if(n.isMesh){
       n.userData.sharedGeo=true; /* geometria é do modelo: nunca descartar */
       n.castShadow=true;n.receiveShadow=false;
-      n.material=skelTintMat(n.material,tintHex,tintAmt,emissiveHex,emissiveAmt);
+      n.material=applySkelAnim(skelTintMat(n.material,tintHex,tintAmt,emissiveHex,emissiveAmt),anim,true);
       mats.push(n.material);
     }
   });
@@ -3301,7 +3554,7 @@ function cloneSkeleton(targetH,tintHex,tintAmt,emissiveHex,emissiveAmt){
   inner.position.set(-SKEL.center.x,-SKEL.minY,-SKEL.center.z);
   var holder=new THREE.Group();holder.scale.set(s,s,s);holder.add(inner);
   var group=new THREE.Group();group.add(holder);
-  return {group:group,inner:inner,mats:mats};
+  return {group:group,inner:inner,mats:mats,anim:anim};
 }
 function loadSkeleton(){
   if(SKEL.state!=='idle')return;
@@ -3391,7 +3644,7 @@ function buildSkelAccessories(eq){
       new THREE.MeshStandardMaterial({map:logoTex3D('X1','#ffffff'),transparent:true,roughness:.6}),0,.02,.285);
     lg.castShadow=false;
     mesh3D(pack,new THREE.TorusGeometry(.15,.035,10,22,Math.PI),mat3D(bp.accent||'#ffd23e',.5,.3),0,.52,0);
-    g.add(pack);
+    g.add(pack);parts.pack=pack;
   }
   if(eq.gloves){
     var gv=itemById(eq.gloves);parts.orbs=[];
@@ -3440,7 +3693,7 @@ function buildSkeletonStageHero(eq){
   sway.add(sk.group);
   var acc=buildSkelAccessories(eq);
   sway.add(acc.group);
-  var parts=acc.parts;parts.sway=sway;parts.skelMats=sk.mats;
+  var parts=acc.parts;parts.sway=sway;parts.skelMats=sk.mats;parts.skelAnim=sk.anim;
   return {group:hero,parts:parts};
 }
 
@@ -3519,6 +3772,7 @@ function disposeHero3D(obj,shared){
   obj.traverse(function(n){
     if(n.geometry&&!shared&&!(n.userData&&n.userData.sharedGeo))n.geometry.dispose();
     if(n.material&&n.material.dispose)n.material.dispose();
+    if(n.customDepthMaterial&&n.customDepthMaterial.dispose)n.customDepthMaterial.dispose();
   });
 }
 function rebuildStageHero(stage,eq){
@@ -3536,9 +3790,15 @@ function rebuildStageHero(stage,eq){
   /* reflexo espelhado na plataforma brilhante */
   var refl=built.group.clone(true);
   var reflMat=new THREE.MeshBasicMaterial({color:0x9fd8ff,transparent:true,opacity:.13,depthWrite:false});
+  var reflAnimMat=built.parts.skelAnim
+    ?applySkelAnim(new THREE.MeshBasicMaterial({color:0x9fd8ff,transparent:true,opacity:.13,depthWrite:false}),
+      built.parts.skelAnim,false)
+    :reflMat; /* reflexo acompanha o idle do rig */
   refl.traverse(function(n){
     if(n.isSprite||n.isPoints)n.visible=false;
-    if(n.isMesh){n.material=reflMat;n.castShadow=false;n.receiveShadow=false;n.renderOrder=1;
+    if(n.isMesh){n.material=(n.userData&&n.userData.sharedGeo)?reflAnimMat:reflMat;
+      n.customDepthMaterial=null;
+      n.castShadow=false;n.receiveShadow=false;n.renderOrder=1;
       /* reflexo só das peças grandes: borrado na plataforma, ninguém vê o resto */
       if(!(n.userData&&n.userData.sharedGeo)&&n.geometry&&n.geometry.boundingSphere&&n.geometry.boundingSphere.radius<.13)n.visible=false;}
   });
@@ -3586,8 +3846,8 @@ function renderStage3D(key,canvas,t){
     stage.renderer.shadowMap.needsUpdate=true;}
   stage.shadowTick=(stage.shadowTick||0)+1;
   if(stage.shadowTick%14===0)stage.renderer.shadowMap.needsUpdate=true;
-  /* idle vivo: respira, cabeça mexe, arma balança, chapéu acompanha */
-  var bob=Math.sin(t*2.25)*.028;
+  /* idle vivo: respira, olha em volta, levanta o arco, capa mexe, peso troca de pé */
+  var bob=Math.sin(t*2.25)*.008;
   if(stage.hero)stage.hero.position.y=.035+bob;
   if(stage.reflection)stage.reflection.position.y=.055-bob;
   var parts=stage.parts||{};
@@ -3596,19 +3856,16 @@ function renderStage3D(key,canvas,t){
     parts.head.rotation.y=Math.sin(t*.85)*.10;}
   if(parts.gun){parts.gun.rotation.z=-.30+Math.sin(t*2.25+.6)*.022;
     parts.gun.position.y=1.60+Math.sin(t*2.25+.6)*.018;}
-  if(parts.hat)parts.hat.rotation.z=parts.sway?.05+Math.sin(t*1.8)*.03:.045+Math.sin(t*1.8)*.025;
-  if(parts.sway){ /* idle do Esqueleto Arqueiro: respiração e balanço de quem tá pronto */
-    parts.sway.rotation.z=Math.sin(t*1.55)*.022;
-    parts.sway.rotation.x=Math.sin(t*2.25)*.016+.012;
-    parts.sway.position.y=Math.sin(t*2.25)*.012;
-    var br2=1+Math.sin(t*2.25)*.008;parts.sway.scale.set(br2,1,br2);
-  }
+  if(parts.skelAnim){
+    var idleState={phase:0,amp:0,time:t,idle:1,lean:0,dash:0,
+      recoil:0,hit:0,reload:0,win:0,death:0};
+    updateSkelAnim(parts.skelAnim,idleState,0,1);
+    animateSkelAccessories(parts,idleState);
+  }else if(parts.hat)parts.hat.rotation.z=.045+Math.sin(t*1.8)*.025;
+  if(parts.sway){parts.sway.rotation.z=0;parts.sway.rotation.x=0;
+    parts.sway.position.y=0;parts.sway.scale.set(1,1,1);}
   if(parts.showGun){parts.showGun.rotation.y=Math.sin(t*1.15)*.85;
     parts.showGun.position.y=1.58+Math.sin(t*2.1)*.07;}
-  if(parts.badge){parts.badge.rotation.y=t*2.4;
-    parts.badge.position.y=2.34+Math.sin(t*2.6)*.06;}
-  if(parts.orbs)parts.orbs.forEach(function(o,i){
-    o.position.y=1.52+Math.sin(t*3.1+i*2.4)*.055;});
   if(parts.strings)parts.strings.rotation.x=Math.sin(t*2.6)*.05;
   if(stage.bubble)stage.bubble.position.y=3.25+Math.sin(t*2.4)*.06;
   stage.turn.rotation.y=heroRot;
